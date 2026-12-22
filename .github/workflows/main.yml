@@ -5,7 +5,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,7 +16,7 @@ jobs:
 
       - name: Mettre le nom et le logo
         run: |
-          test -f phenix.png || { echo "phenix.png est absent à la racine du dépôt"; exit 1; }
+          test -f phenix.png || { echo "phenix.png est absent"; exit 1; }
           sed -i '' 's/INFOPLIST_KEY_CFBundleDisplayName = Feather;/INFOPLIST_KEY_CFBundleDisplayName = Phenix;/g' Feather.xcodeproj/project.pbxproj
           ICONES=Feather/Resources/Assets.xcassets/AppIcon.appiconset
           for f in feather.png feather_dark.png feather_tint.png; do cp phenix.png "$ICONES/$f"; done
