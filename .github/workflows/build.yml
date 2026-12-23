@@ -1,14 +1,18 @@
-workflows:
-  ipa:
-    name: Build IPA
-    instance_type: mac_mini_m2
-    max_build_duration: 60
-    environment:
-      xcode: 26.3
-    scripts:
-      - name: Sous-modules
-        script: git submodule update --init --recursive
-      - name: Compiler
-        script: make iphoneos
-    artifacts:
-      - packages/*.ipa
+name: Build IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: 'true'
+      - run: sudo xcode-select -s /Applications/Xcode_26.3.0.app
+      - run: make iphoneos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Feather-IPA
+          path: packages/*.ipa
