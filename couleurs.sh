@@ -41,3 +41,10 @@ remplacer() { # $1 = texte à chercher, $2 = expression perl
 remplacer 'github\.com/sponsors/' 's|https://github\.com/sponsors/[A-Za-z0-9_-]+|https://guns.lol/flooxy|g'
 remplacer '/issues/new/choose' 's|/issues/new/choose||g'
 remplacer 'github\.com/(claration|khcrysalis)/feather' 's#https://github\.com/(claration|khcrysalis)/feather\b#https://github.com/astraxastrax20-cmyk/feather#gi'
+
+# 4. Dossiers en blanc (écran Fichiers)
+perl -pi -e 's/isDir\(url\) \? Color\.yellow/isDir(url) ? Color.white/g' Feather/Views/TabView/TabEnum.swift
+
+# 5. Nom Phenix (la mention « Basé sur Feather (GPL-3.0) » est conservée)
+perl -pi -e 's/Text\(Bundle\.main\.exec\)/Text("Phenix")/g' Feather/Views/Settings/About/AboutView.swift
+perl -pi -e 's/INFOPLIST_KEY_CFBundleDisplayName = Feather;/INFOPLIST_KEY_CFBundleDisplayName = Phenix;/g' Feather.xcodeproj/project.pbxproj
