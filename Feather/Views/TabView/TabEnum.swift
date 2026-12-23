@@ -156,14 +156,20 @@ struct FilesView: View {
 
     @ViewBuilder
     private func row(_ url: URL) -> some View {
-        let label = Label {
+        let label = HStack(spacing: 14) {
+            FileIconView(url: url, isFolder: isDir(url))
             VStack(alignment: .leading) {
                 Text(url.lastPathComponent)
-                Text(date(url), style: .date).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    if !isDir(url), let size = fileSize(url) {
+                        Text(size)
+                        Text("•")
+                    }
+                    Text(date(url), style: .date)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
-        } icon: {
-            Image(systemName: isDir(url) ? "folder.fill" : "doc.fill")
-                .foregroundStyle(isDir(url) ? Color.yellow : Color.accentColor)
         }
         if isDir(url) {
             NavigationLink { FilesView(folder: url) } label: { label }
@@ -294,6 +300,11 @@ struct FilesView: View {
         return fm.fileExists(atPath: url.path, isDirectory: &dir) && dir.boolValue
     }
 
+    private func fileSize(_ url: URL) -> String? {
+        guard let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
+        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+
     private func date(_ url: URL) -> Date {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
     }
@@ -301,6 +312,41 @@ struct FilesView: View {
 
 extension URL: @retroactive Identifiable {
     public var id: String { absoluteString }
+}
+
+// Miniature pour les images, icône pour le reste
+struct FileIconView: View {
+    let url: URL
+    let isFolder: Bool
+    @State private var thumbnail: UIImage?
+
+    private var isImage: Bool {
+        UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
+    }
+
+    var body: some View {
+        Group {
+            if let thumbnail {
+                Image(uiImage: thumbnail)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 36, height: 36)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            } else {
+                Image(systemName: isFolder ? "folder.fill" : isImage ? "photo" : "doc.fill")
+                    .font(.title2)
+                    .foregroundStyle(isFolder ? Color.white : Color.accentColor)
+            }
+        }
+        .frame(width: 36, height: 36)
+        .task(id: url) {
+            guard !isFolder, isImage else { return }
+            let path = url.path
+            thumbnail = await Task.detached {
+                UIImage(contentsOfFile: path)?.preparingThumbnail(of: CGSize(width: 108, height: 108))
+            }.value
+        }
+    }
 }
 
 struct TextEditorView: View {
