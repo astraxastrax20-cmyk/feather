@@ -25,3 +25,19 @@ for name in NBSheetButton SettingsDonationCellView; do
     echo "Texte noir : $f"
   done
 done
+
+# 3. Liens
+remplacer() { # $1 = texte à chercher, $2 = expression perl
+  files=$(grep -rliIE --include='*.swift' --include='*.plist' --include='*.xcconfig' "$1" . || true)
+  if [ -z "$files" ]; then
+    echo "ATTENTION : lien introuvable : $1"
+    return
+  fi
+  echo "$files" | while IFS= read -r f; do
+    perl -pi -e "$2" "$f"
+    echo "Lien modifié : $f"
+  done
+}
+remplacer 'github\.com/sponsors/' 's|https://github\.com/sponsors/[A-Za-z0-9_-]+|https://guns.lol/flooxy|g'
+remplacer '/issues/new/choose' 's|/issues/new/choose||g'
+remplacer 'github\.com/(claration|khcrysalis)/feather' 's#https://github\.com/(claration|khcrysalis)/feather\b#https://github.com/astraxastrax20-cmyk/feather#gi'
