@@ -220,6 +220,15 @@ struct FilesView: View {
             do {
                 Zip.addCustomFileExtension(url.pathExtension)
                 try Zip.unzipFile(url, destination: destination, overwrite: false, password: nil)
+
+                // Zip qui ne contient qu'une IPA : l'ouvrir aussi pour obtenir Payload
+                let content = try FileManager.default.contentsOfDirectory(at: destination, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+                if content.count == 1, let inner = content.first,
+                   ["ipa", "tipa"].contains(inner.pathExtension.lowercased()) {
+                    Zip.addCustomFileExtension(inner.pathExtension)
+                    try Zip.unzipFile(inner, destination: destination, overwrite: false, password: nil)
+                    try FileManager.default.removeItem(at: inner)
+                }
             } catch {
                 failure = error.localizedDescription
                 try? FileManager.default.removeItem(at: destination)
