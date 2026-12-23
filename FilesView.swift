@@ -1,116 +1,275 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Gestionnaire de fichiers, limité à Documents/Fichiers
-/// pour ne pas toucher aux données de l'app.
 struct FilesView: View {
-    var body: some View {
-        NavigationStack {
-            FolderView(url: URL.documentsDirectory.appendingPathComponent("Fichiers", isDirectory: true))
-        }
-    }
-}
-
-private enum Prompt { case folder, textFile, rename(URL) }
-
-struct FolderView: View {
-    let url: URL
+    var folder: URL = .documentsDirectory
 
     @State private var items: [URL] = []
+    @State private var search = ""
+    @State private var byDate = false
     @State private var importing = false
-    @State private var prompt: Prompt?
-    @State private var showPrompt = false
+    @State private var newFolder = false
+    @State private var newFile = false
+    @State private var renaming: URL?
+    @State private var moving: URL?
+    @State private var editing: URL?
     @State private var name = ""
     @State private var errorText: String?
 
     private let fm = FileManager.default
 
+    private var shown: [URL] {
+        items
+            .filter { search.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(search) }
+            .sorted {
+                byDate ? date($0) > date($1)
+                : $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+            }
+    }
+
     var body: some View {
-        List(items, id: \.self) { item in
-            row(item)
-                .contextMenu {
-                    Button("Renommer", systemImage: "pencil") { ask(.rename(item), item.lastPathComponent) }
-                    if !item.hasDirectoryPath {
-                        ShareLink(item: item) { Label("Partager", systemImage: "square.and.arrow.up") }
-                    }
-                    Button("Supprimer", systemImage: "trash", role: .destructive) {
-                        run { try fm.removeItem(at: item) }
-                    }
+        List(shown, id: \.self) { url in
+            row(url).contextMenu { menu(url) }
+                .swipeActions {
+                    Button("Supprimer", role: .destructive) { run { try fm.removeItem(at: url) } }
                 }
         }
-        .navigationTitle(url.lastPathComponent)
+        .listStyle(.plain)
+        .navigationTitle(folder == .documentsDirectory ? "Documents" : folder.lastPathComponent)
+        .searchable(text: $search, prompt: "Recherche")
         .toolbar {
             Menu {
-                Button("Importer des fichiers", systemImage: "square.and.arrow.down") { importing = true }
-                Button("Nouveau dossier", systemImage: "folder.badge.plus") { ask(.folder, "") }
-                Button("Nouveau fichier texte", systemImage: "doc.badge.plus") { ask(.textFile, "Sans titre.txt") }
-            } label: {
-                Image(systemName: "plus")
-            }
+                Button { importing = true } label: { Label("Importer des fichiers", systemImage: "square.and.arrow.down") }
+                Button { name = ""; newFolder = true } label: { Label("Nouveau dossier", systemImage: "folder.badge.plus") }
+                Button { name = "Sans titre.txt"; newFile = true } label: { Label("Nouveau fichier texte", systemImage: "doc.badge.plus") }
+            } label: { Image(systemName: "plus") }
+            Menu {
+                Picker("Trier", selection: $byDate) {
+                    Text("Nom").tag(false)
+                    Text("Date").tag(true)
+                }
+            } label: { Image(systemName: "line.3.horizontal.decrease") }
         }
+        .onAppear(perform: reload)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             run {
-                for source in try result.get() {
-                    let access = source.startAccessingSecurityScopedResource()
-                    defer { if access { source.stopAccessingSecurityScopedResource() } }
-                    try fm.copyItem(at: source, to: url.appendingPathComponent(source.lastPathComponent))
+                for src in try result.get() {
+                    let access = src.startAccessingSecurityScopedResource()
+                    defer { if access { src.stopAccessingSecurityScopedResource() } }
+                    try fm.copyItem(at: src, to: free(src.lastPathComponent))
                 }
             }
         }
-        .alert("Nom", isPresented: $showPrompt) {
+        .alert("Nouveau dossier", isPresented: $newFolder) {
             TextField("Nom", text: $name)
+            Button("Créer") { run { try fm.createDirectory(at: target(), withIntermediateDirectories: false) } }
             Button("Annuler", role: .cancel) {}
-            Button("OK") { confirm() }
+        }
+        .alert("Nouveau fichier texte", isPresented: $newFile) {
+            TextField("Nom", text: $name)
+            Button("Créer") { run { try Data().write(to: target(), options: .withoutOverwriting) } }
+            Button("Annuler", role: .cancel) {}
+        }
+        .alert("Renommer", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Nom", text: $name)
+            Button("OK") {
+                if let url = renaming { run { try fm.moveItem(at: url, to: target()) } }
+            }
+            Button("Annuler", role: .cancel) {}
         }
         .alert("Erreur", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
-            Button("OK") {}
-        } message: {
-            Text(errorText ?? "")
+            Button("OK", role: .cancel) {}
+        } message: { Text(errorText ?? "") }
+        .sheet(item: $editing, onDismiss: reload) { TextEditorView(url: $0) }
+        .sheet(item: $moving, onDismiss: reload) { MoveView(source: $0) }
+    }
+
+    @ViewBuilder
+    private func row(_ url: URL) -> some View {
+        let label = Label {
+            VStack(alignment: .leading) {
+                Text(url.lastPathComponent)
+                Text(date(url), style: .date).font(.caption).foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: isDir(url) ? "folder.fill" : "doc.fill")
+                .foregroundStyle(isDir(url) ? Color.yellow : Color.accentColor)
         }
-        .onAppear {
-            run { try fm.createDirectory(at: url, withIntermediateDirectories: true) }
+        if isDir(url) {
+            NavigationLink { FilesView(folder: url) } label: { label }
+        } else {
+            Button { editing = url } label: { label }.buttonStyle(.plain)
         }
     }
 
     @ViewBuilder
-    private func row(_ item: URL) -> some View {
-        if item.hasDirectoryPath {
-            NavigationLink {
-                FolderView(url: item)
-            } label: {
-                Label(item.lastPathComponent, systemImage: "folder.fill")
-            }
-        } else {
-            Label(item.lastPathComponent, systemImage: "doc")
+    private func menu(_ url: URL) -> some View {
+        if !isDir(url) {
+            Button { editing = url } label: { Label(url.pathExtension == "plist" ? "Éditeur plist" : "Éditeur texte", systemImage: "list.bullet") }
         }
+        Button { run { try fm.copyItem(at: url, to: free(url.lastPathComponent)) } } label: { Label("Copier", systemImage: "doc.on.doc") }
+        Button { compress(url) } label: { Label("Compresser", systemImage: "doc.zipper") }
+        Button { moving = url } label: { Label("Déplacer", systemImage: "folder") }
+        Button { name = url.lastPathComponent; renaming = url } label: { Label("Renommer", systemImage: "pencil") }
+        ShareLink(item: url) { Label("Partager", systemImage: "square.and.arrow.up") }
+        Button(role: .destructive) { run { try fm.removeItem(at: url) } } label: { Label("Supprimer", systemImage: "trash") }
     }
 
-    private func ask(_ kind: Prompt, _ initial: String) {
-        prompt = kind
-        name = initial
-        showPrompt = true
+    private func reload() {
+        items = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey], options: .skipsHiddenFiles)) ?? []
     }
 
-    private func confirm() {
-        let clean = name.trimmingCharacters(in: .whitespaces)
-        guard let prompt, !clean.isEmpty, !clean.contains("/"), clean != "..", clean != "." else { return }
-        let target = url.appendingPathComponent(clean)
-        run {
-            switch prompt {
-            case .folder:
-                try fm.createDirectory(at: target, withIntermediateDirectories: false)
-            case .textFile:
-                try Data().write(to: target, options: .withoutOverwriting)
-            case .rename(let old):
-                try fm.moveItem(at: old, to: target)
-            }
-        }
-    }
-
-    /// Exécute une opération, affiche l'erreur éventuelle, puis recharge la liste.
     private func run(_ action: () throws -> Void) {
         do { try action() } catch { errorText = error.localizedDescription }
-        items = ((try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? [])
-            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        reload()
+    }
+
+    private func target() throws -> URL {
+        let clean = name.trimmingCharacters(in: .whitespaces)
+        guard !clean.isEmpty, !clean.contains("/"), clean != "..", clean != "." else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        return folder.appendingPathComponent(clean)
+    }
+
+    private func free(_ fileName: String) -> URL {
+        var url = folder.appendingPathComponent(fileName)
+        var i = 2
+        while fm.fileExists(atPath: url.path) {
+            url = folder.appendingPathComponent("\(i) \(fileName)")
+            i += 1
+        }
+        return url
+    }
+
+    // iOS crée lui-même le zip quand on lit un dossier « forUploading »
+    private func compress(_ url: URL) {
+        run {
+            let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? fm.removeItem(at: temp) }
+            var source = url
+            if !isDir(url) {
+                source = temp.appendingPathComponent(url.deletingPathExtension().lastPathComponent)
+                try fm.createDirectory(at: source, withIntermediateDirectories: true)
+                try fm.copyItem(at: url, to: source.appendingPathComponent(url.lastPathComponent))
+            }
+            var coordError: NSError?
+            var copyError: Error?
+            NSFileCoordinator().coordinate(readingItemAt: source, options: .forUploading, error: &coordError) { zip in
+                do { try fm.copyItem(at: zip, to: free(url.lastPathComponent + ".zip")) }
+                catch { copyError = error }
+            }
+            if let error = coordError ?? copyError { throw error }
+        }
+    }
+
+    private func isDir(_ url: URL) -> Bool {
+        var dir: ObjCBool = false
+        return fm.fileExists(atPath: url.path, isDirectory: &dir) && dir.boolValue
+    }
+
+    private func date(_ url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    }
+}
+
+extension URL: @retroactive Identifiable {
+    public var id: String { absoluteString }
+}
+
+struct TextEditorView: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var readable = false
+    @State private var binaryPlist = false
+    @State private var errorText: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if readable {
+                    TextEditor(text: $text)
+                        .font(.system(.footnote, design: .monospaced))
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                } else {
+                    Text("Ce fichier ne peut pas être affiché comme texte.")
+                }
+            }
+            .navigationTitle(url.lastPathComponent)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Fermer") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Enregistrer", action: save).disabled(!readable) }
+            }
+            .alert("Erreur", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(errorText ?? "") }
+            .onAppear(perform: load)
+        }
+    }
+
+    private func load() {
+        guard var data = try? Data(contentsOf: url) else { return }
+        if data.starts(with: Data("bplist".utf8)),
+           let object = try? PropertyListSerialization.propertyList(from: data, format: nil),
+           let xml = try? PropertyListSerialization.data(fromPropertyList: object, format: .xml, options: 0) {
+            data = xml
+            binaryPlist = true
+        }
+        if let string = String(data: data, encoding: .utf8) {
+            text = string
+            readable = true
+        }
+    }
+
+    private func save() {
+        do {
+            var data = Data(text.utf8)
+            if url.pathExtension == "plist" {
+                let object = try PropertyListSerialization.propertyList(from: data, format: nil)
+                if binaryPlist {
+                    data = try PropertyListSerialization.data(fromPropertyList: object, format: .binary, options: 0)
+                }
+            }
+            try data.write(to: url, options: .atomic)
+            dismiss()
+        } catch { errorText = error.localizedDescription }
+    }
+}
+
+struct MoveView: View {
+    let source: URL
+    @Environment(\.dismiss) private var dismiss
+    @State private var errorText: String?
+
+    private var folders: [URL] {
+        let all = FileManager.default.enumerator(at: .documentsDirectory, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)?
+            .compactMap { $0 as? URL } ?? []
+        let origin = source.standardizedFileURL.path
+        return [URL.documentsDirectory] + all.filter {
+            (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            && $0.standardizedFileURL.path != origin
+            && !$0.standardizedFileURL.path.hasPrefix(origin + "/")
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(folders, id: \.self) { dest in
+                Button(dest.lastPathComponent) {
+                    do {
+                        try FileManager.default.moveItem(at: source, to: dest.appendingPathComponent(source.lastPathComponent))
+                        dismiss()
+                    } catch { errorText = error.localizedDescription }
+                }
+            }
+            .navigationTitle("Déplacer vers")
+            .toolbar { Button("Annuler") { dismiss() } }
+            .alert("Erreur", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(errorText ?? "") }
+        }
     }
 }
