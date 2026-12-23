@@ -1,0 +1,18 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: 'true'
+      - run: sudo xcode-select -s /Applications/Xcode_26.3.0.app
+      - run: make iphoneos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Feather-IPA
+          path: packages/*.ipa
