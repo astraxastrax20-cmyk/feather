@@ -7,7 +7,7 @@ jobs:
   build:
     runs-on: macos-26-intel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: true
 
@@ -23,6 +23,17 @@ jobs:
           for f in feather.png feather_dark.png feather_tint.png; do cp phenix.png "$ICONES/$f"; done
           rm -rf Feather/Resources/AppIcon.icon
 
-      - name: Dossiers en blanc
+      - name: Appliquer l'overlay
+        run: unzip -o Phenix_overlay.zip -x '__MACOSX/*'
+
+      - name: Compiler
         run: |
-          find Feather -name 'TabEnum.swift' -exec s
+          brew install ldid
+          make
+
+      - name: Envoyer l'IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Phenix
+          path: packages/*.ipa
+          if-no-files-found: error
