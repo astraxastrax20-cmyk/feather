@@ -2,7 +2,7 @@
 
 # Phénix
 
-![Release](https://img.shields.io/badge/RELEASE-V1.0.0-3d93fd?style=for-the-badge&labelColor=555555)
+![Release](https://img.shields.io/badge/RELEASE-V2.10.0-3d93fd?style=for-the-badge&labelColor=555555)
 ![Plateforme](https://img.shields.io/badge/PLATEFORME-iOS-6ac463?style=for-the-badge&labelColor=555555)
 
 Phénix est une application pour signer et installer des fichiers IPA directement sur iPhone.
