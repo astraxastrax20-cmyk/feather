@@ -28,7 +28,7 @@ struct LibraryView: View {
 	@State private var _editMode: EditMode = .inactive
 	
 	@State private var _searchText = ""
-	@State private var _selectedScope: Scope = .all
+	@State private var _selectedScope: Scope = .imported
 	
 	
 	@Namespace private var _namespace
@@ -72,12 +72,19 @@ struct LibraryView: View {
 	var body: some View {
 		NBNavigationView(.localized("Library")) {
 			NBListAdaptable {
-				if
-					!_filteredSignedApps.isEmpty,
-					_selectedScope == .all || _selectedScope == .signed
-				{
+				// Les deux onglets
+				Picker("", selection: $_selectedScope) {
+					ForEach(Scope.allCases, id: \.self) { scope in
+						Text(scope.displayName).tag(scope)
+					}
+				}
+				.pickerStyle(.segmented)
+				.listRowSeparator(.hidden)
+				.listRowBackground(Color.clear)
+				
+				if _selectedScope == .signed {
 					NBSection(
-						.localized("Signed"),
+						_selectedScope.displayName,
 						secondary: _filteredSignedApps.count.description
 					) {
 						ForEach(_filteredSignedApps, id: \.uuid) { app in
@@ -91,14 +98,9 @@ struct LibraryView: View {
 							.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
 						}
 					}
-				}
-				
-				if
-					!_filteredImportedApps.isEmpty,
-					_selectedScope == .all || _selectedScope == .imported
-				{
+				} else {
 					NBSection(
-						.localized("Imported"),
+						_selectedScope.displayName,
 						secondary: _filteredImportedApps.count.description
 					) {
 						ForEach(_filteredImportedApps, id: \.uuid) { app in
@@ -115,11 +117,6 @@ struct LibraryView: View {
 				}
 			}
 			.searchable(text: $_searchText, placement: .platform())
-			.compatSearchScopes($_selectedScope) {
-				ForEach(Scope.allCases, id: \.displayName) { scope in
-					Text(scope.displayName).tag(scope)
-				}
-			}
 			.scrollDismissesKeyboard(.interactively)
 			.overlay {
 				if
@@ -241,6 +238,7 @@ struct LibraryView: View {
 			}
 			.onReceive(NotificationCenter.default.publisher(for: Notification.Name("Feather.installApp"))) { _ in
 				if let latest = _signedApps.first {
+					_selectedScope = .signed
 					_selectedInstallAppPresenting = AnyApp(base: latest)
 				}
 			}
@@ -248,6 +246,9 @@ struct LibraryView: View {
 				if mode == .inactive {
 					_selectedAppUUIDs.removeAll()
 				}
+			}
+			.onChange(of: _selectedScope) { _ in
+				_selectedAppUUIDs.removeAll()
 			}
 			.onChange(of: updateManager.isChecking) { isChecking in
 				_handleUpdateCheckStateChange(isChecking)
@@ -289,11 +290,9 @@ extension LibraryView {
 	private func _getAllApps() -> [AppInfoPresentable] {
 		var allApps: [AppInfoPresentable] = []
 		
-		if _selectedScope == .all || _selectedScope == .signed {
+		if _selectedScope == .signed {
 			allApps.append(contentsOf: _filteredSignedApps)
-		}
-		
-		if _selectedScope == .all || _selectedScope == .imported {
+		} else {
 			allApps.append(contentsOf: _filteredImportedApps)
 		}
 		
@@ -334,15 +333,13 @@ extension LibraryView {
 // MARK: - Extension: View (Sort)
 extension LibraryView {
 	enum Scope: CaseIterable {
-		case all
-		case signed
 		case imported
+		case signed
 		
 		var displayName: String {
 			switch self {
-			case .all: return .localized("All")
-			case .signed: return .localized("Signed")
-			case .imported: return .localized("Imported")
+			case .imported: return "Apps téléchargées"
+			case .signed: return "Apps signées"
 			}
 		}
 	}
