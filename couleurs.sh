@@ -48,3 +48,9 @@ perl -pi -e 's/isDir\(url\) \? Color\.yellow/isDir(url) ? Color.white/g' Feather
 # 5. Nom Phenix (la mention « Basé sur Feather (GPL-3.0) » est conservée)
 perl -pi -e 's/Text\(Bundle\.main\.exec\)/Text("Phenix")/g' Feather/Views/Settings/About/AboutView.swift
 perl -pi -e 's/INFOPLIST_KEY_CFBundleDisplayName = Feather;/INFOPLIST_KEY_CFBundleDisplayName = Phenix;/g' Feather.xcodeproj/project.pbxproj
+
+# 6. Nom affiché du Server Type (le fonctionnement reste « Fully Local »)
+perl -pi -e 's/\.localized\("Fully Local"\)/"phenix.com"/g' "Feather/Views/Settings/Installation/Server & SSL/ServerView.swift"
+
+# 7. « Installer après signature » activé par défaut
+perl -pi -e 's/post_installAppAfterSigned: false,/post_installAppAfterSigned: true,/' Feather/Backend/Observable/OptionsManager.swift
