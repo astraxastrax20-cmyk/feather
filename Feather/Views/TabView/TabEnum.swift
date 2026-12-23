@@ -1,5 +1,14 @@
+//
+//  TabEnum.swift
+//  feather
+//
+//  Created by samara on 22.03.2025.
+//
+
 import SwiftUI
 import NimbleViews
+import UniformTypeIdentifiers
+import Zip
 
 enum TabEnum: String, CaseIterable, Hashable {
 	case files
@@ -40,7 +49,7 @@ enum TabEnum: String, CaseIterable, Hashable {
 	}
 
 	static var defaultTabs: [TabEnum] {
-		[.files, .sources, .library, .settings]
+		[.files, .library, .settings]
 	}
 
 	static var customizableTabs: [TabEnum] {
@@ -49,8 +58,6 @@ enum TabEnum: String, CaseIterable, Hashable {
 }
 
 // MARK: - Écran Fichiers
-
-import UniformTypeIdentifiers
 
 struct FilesView: View {
     var folder: URL = .documentsDirectory
@@ -66,6 +73,8 @@ struct FilesView: View {
     @State private var editing: URL?
     @State private var name = ""
     @State private var errorText: String?
+    @State private var working: String?
+    @State private var infoText: String?
 
     private let fm = FileManager.default
 
@@ -131,6 +140,16 @@ struct FilesView: View {
         .alert("Erreur", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(errorText ?? "") }
+        .alert("Terminé", isPresented: Binding(get: { infoText != nil }, set: { if !$0 { infoText = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(infoText ?? "") }
+        .overlay {
+            if let working {
+                ProgressView(working)
+                    .padding(24)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
         .sheet(item: $editing, onDismiss: reload) { TextEditorView(url: $0) }
         .sheet(item: $moving, onDismiss: reload) { MoveView(source: $0) }
     }
@@ -148,6 +167,9 @@ struct FilesView: View {
         }
         if isDir(url) {
             NavigationLink { FilesView(folder: url) } label: { label }
+        } else if isArchive(url) {
+            // Une IPA n'est pas du texte : le toucher n'ouvre pas l'éditeur
+            Menu { menu(url) } label: { label }.buttonStyle(.plain)
         } else {
             Button { editing = url } label: { label }.buttonStyle(.plain)
         }
@@ -156,7 +178,14 @@ struct FilesView: View {
     @ViewBuilder
     private func menu(_ url: URL) -> some View {
         if !isDir(url) {
-            Button { editing = url } label: { Label(url.pathExtension == "plist" ? "Éditeur plist" : "Éditeur texte", systemImage: "list.bullet") }
+            if ["ipa", "tipa"].contains(url.pathExtension.lowercased()) {
+                Button { importToLibrary(url) } label: { Label("Importer dans la bibliothèque", systemImage: "square.grid.2x2") }
+            }
+            if isArchive(url) {
+                Button { extract(url) } label: { Label("Extraire", systemImage: "archivebox") }
+            } else {
+                Button { editing = url } label: { Label(url.pathExtension == "plist" ? "Éditeur plist" : "Éditeur texte", systemImage: "list.bullet") }
+            }
         }
         Button { run { try fm.copyItem(at: url, to: free(url.lastPathComponent)) } } label: { Label("Copier", systemImage: "doc.on.doc") }
         Button { compress(url) } label: { Label("Compresser", systemImage: "doc.zipper") }
@@ -164,6 +193,43 @@ struct FilesView: View {
         Button { name = url.lastPathComponent; renaming = url } label: { Label("Renommer", systemImage: "pencil") }
         ShareLink(item: url) { Label("Partager", systemImage: "square.and.arrow.up") }
         Button(role: .destructive) { run { try fm.removeItem(at: url) } } label: { Label("Supprimer", systemImage: "trash") }
+    }
+
+    private func isArchive(_ url: URL) -> Bool {
+        ["ipa", "tipa", "zip"].contains(url.pathExtension.lowercased())
+    }
+
+    private func importToLibrary(_ url: URL) {
+        guard working == nil else { return }
+        working = "Importation…"
+        FR.handlePackageFile(url) { error in
+            DispatchQueue.main.async {
+                working = nil
+                if let error { errorText = error.localizedDescription }
+                else { infoText = "\(url.lastPathComponent) est dans la bibliothèque." }
+            }
+        }
+    }
+
+    private func extract(_ url: URL) {
+        guard working == nil else { return }
+        working = "Extraction…"
+        let destination = free(url.deletingPathExtension().lastPathComponent)
+        Task.detached {
+            var failure: String?
+            do {
+                Zip.addCustomFileExtension(url.pathExtension)
+                try Zip.unzipFile(url, destination: destination, overwrite: false, password: nil)
+            } catch {
+                failure = error.localizedDescription
+                try? FileManager.default.removeItem(at: destination)
+            }
+            await MainActor.run { [failure] in
+                working = nil
+                errorText = failure
+                reload()
+            }
+        }
     }
 
     private func reload() {
