@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import ImageIO
 
 struct FilesView: View {
     var folder: URL = .documentsDirectory
@@ -92,8 +93,13 @@ struct FilesView: View {
                 Text(date(url), style: .date).font(.caption).foregroundStyle(.secondary)
             }
         } icon: {
-            Image(systemName: isDir(url) ? "folder.fill" : "doc.fill")
-                .foregroundStyle(isDir(url) ? Color.yellow : Color.accentColor)
+            if isDir(url) {
+                Image(systemName: "folder.fill").foregroundStyle(Color.yellow)
+            } else if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
+                Thumbnail(url: url)
+            } else {
+                Image(systemName: "doc.fill").foregroundStyle(Color.accentColor)
+            }
         }
         if isDir(url) {
             NavigationLink { FilesView(folder: url) } label: { label }
@@ -175,6 +181,42 @@ struct FilesView: View {
 
 extension URL: @retroactive Identifiable {
     public var id: String { absoluteString }
+}
+
+struct Thumbnail: View {
+    let url: URL
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 32, height: 32)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+            } else {
+                Image(systemName: "photo").foregroundStyle(Color.accentColor)
+            }
+        }
+        .task(id: url) {
+            let file = url
+            image = await Task.detached(priority: .utility) { Self.load(file) }.value
+        }
+    }
+
+    // Charge une petite version de l'image pour ne pas saturer la mémoire
+    private nonisolated static func load(_ url: URL) -> UIImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 128
+        ]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
 }
 
 struct TextEditorView: View {
