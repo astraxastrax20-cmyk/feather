@@ -17,16 +17,31 @@ jobs:
       - name: Mettre le nom et le logo
         run: |
           test -f phenix.png || { echo "phenix.png est absent"; exit 1; }
+          test -f Phenix_overlay.zip || { echo "Phenix_overlay.zip est absent"; exit 1; }
           sed -i '' 's/INFOPLIST_KEY_CFBundleDisplayName = Feather;/INFOPLIST_KEY_CFBundleDisplayName = Phenix;/g' Feather.xcodeproj/project.pbxproj
           ICONES=Feather/Resources/Assets.xcassets/AppIcon.appiconset
           for f in feather.png feather_dark.png feather_tint.png; do cp phenix.png "$ICONES/$f"; done
           rm -rf Feather/Resources/AppIcon.icon
+
+      - name: Dossiers en blanc
+        run: |
+          find Feather -name 'TabEnum.swift' -exec sed -i '' 's/isDir(url) ? Color.yellow : Color.accentColor/Color.primary/' {} +
 
       - name: Compiler
         run: make iphoneos
 
       - name: Renommer l'IPA
         run: mv packages/Feather.ipa packages/Phenix.ipa
+
+      - name: Appliquer Phenix
+        run: |
+          unzip -o Phenix_overlay.zip -d "$RUNNER_TEMP/phenix"
+          IPA="$PWD/packages/Phenix.ipa"
+          mkdir "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
+          unzip -q "$IPA"
+          bash "$RUNNER_TEMP/phenix/apply_phenix.sh" Payload/*.app
+          rm "$IPA"
+          zip -qr "$IPA" Payload
 
       - uses: actions/upload-artifact@v4
         with:
