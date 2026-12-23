@@ -23,17 +23,26 @@ jobs:
           for f in feather.png feather_dark.png feather_tint.png; do cp phenix.png "$ICONES/$f"; done
           rm -rf Feather/Resources/AppIcon.icon
 
-      - name: Appliquer l'overlay
-        run: unzip -o Phenix_overlay.zip -x '__MACOSX/*'
+      - name: Couleurs et liens
+        run: bash couleurs.sh
 
       - name: Compiler
         run: |
           brew install ldid
           make
 
+      - name: Appliquer l'overlay Phenix
+        run: |
+          unzip -q Phenix_overlay.zip -d "$RUNNER_TEMP/overlay"
+          unzip -q packages/*.ipa -d "$RUNNER_TEMP/ipa"
+          bash "$RUNNER_TEMP/overlay/apply_phenix.sh" "$(ls -d "$RUNNER_TEMP"/ipa/Payload/*.app)"
+          rm packages/*.ipa
+          OUT="$PWD/packages/Phenix.ipa"
+          cd "$RUNNER_TEMP/ipa" && zip -qr "$OUT" Payload
+
       - name: Envoyer l'IPA
         uses: actions/upload-artifact@v4
         with:
           name: Phenix
-          path: packages/*.ipa
+          path: packages/Phenix.ipa
           if-no-files-found: error
