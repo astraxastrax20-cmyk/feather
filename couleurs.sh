@@ -1,0 +1,27 @@
+#!/bin/bash
+# À lancer à la racine du dépôt, AVANT la compilation
+set -eu
+
+# 1. Violet -> blanc
+files=$(grep -rilI --include='*.swift' '848ef9' . || true)
+if [ -n "$files" ]; then
+  echo "$files" | while IFS= read -r f; do
+    perl -pi -e 's/848ef9/FFFFFF/gi' "$f"
+    echo "Couleur blanche : $f"
+  done
+else
+  echo "ATTENTION : violet introuvable"
+fi
+
+# 2. Texte blanc -> noir, sur les boutons à fond coloré
+for name in NBSheetButton SettingsDonationCellView; do
+  files=$(grep -rlE --include='*.swift' "struct $name\b" . || true)
+  if [ -z "$files" ]; then
+    echo "ATTENTION : $name introuvable"
+    continue
+  fi
+  echo "$files" | while IFS= read -r f; do
+    perl -pi -e 's/\.white\b/.black/g' "$f"
+    echo "Texte noir : $f"
+  done
+done
